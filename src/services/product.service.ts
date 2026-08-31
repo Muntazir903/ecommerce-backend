@@ -1,10 +1,15 @@
-import { Prisma, ProductStatus } from '../generated/client/index.js';
+import { Prisma } from '../generated/client/index.js';
 import { prisma } from '../database/prisma.js';
-import { CreateProductDto, UpdateProductDto, ProductQueryDto } from '../dto/product.dto.js';
+import {
+  CreateProductDto,
+  UpdateProductDto,
+  ProductQueryDto,
+} from '../dto/product.dto.js';
+import { ApiError } from '../utils/ApiError.js';
+import { HTTP_STATUS } from '../shared/httpStatus.js';
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { Multer } from 'multer';
 
 const buildWhereClause = (
   filters: ProductQueryDto,
@@ -48,11 +53,11 @@ const buildWhereClause = (
     where.price = {};
 
     if (filters.minPrice !== undefined) {
-      where.price.gte = new Prisma.Decimal(filters.minPrice);
+      where.price.gte = filters.minPrice;
     }
 
     if (filters.maxPrice !== undefined) {
-      where.price.lte = new Prisma.Decimal(filters.maxPrice);
+      where.price.lte = filters.maxPrice;
     }
   }
 
@@ -87,7 +92,7 @@ const buildOrderBy = (
 
 const getAll = async (filters: ProductQueryDto = {}) => {
   const page = filters.page ?? 1;
-  const limit = filters.limit ?? 10;
+  const limit = filters.limit ?? 100;
 
   const skip = (page - 1) * limit;
 
@@ -130,7 +135,7 @@ const getAll = async (filters: ProductQueryDto = {}) => {
 };
 
 const getById = async (id: number) => {
-  return prisma.product.findUnique({
+  const product = await prisma.product.findUnique({
     where: {
       id,
     },
@@ -144,6 +149,12 @@ const getById = async (id: number) => {
       },
     },
   });
+
+  if (!product) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, 'Product not found');
+  }
+
+  return product;
 };
 
 const create = async (dto: CreateProductDto) => {
@@ -158,18 +169,28 @@ const create = async (dto: CreateProductDto) => {
 };
 
 const update = async (id: number, dto: UpdateProductDto) => {
-  return prisma.product.update({
-    where: {
-      id,
-    },
+  try {
+    return await prisma.product.update({
+      where: {
+        id,
+      },
 
-    data: dto,
+      data: dto,
 
-    include: {
-      category: true,
-      images: true,
-    },
-  });
+      include: {
+        category: true,
+        images: true,
+      },
+    });
+  } catch (error: unknown) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2025'
+    ) {
+      throw new ApiError(HTTP_STATUS.NOT_FOUND, 'Product not found');
+    }
+    throw error;
+  }
 };
 
 const remove = async (id: number) => {
@@ -188,28 +209,18 @@ export const productService = {
   remove,
 };
 
-
-
 const uploadImages = async (
   productId: number,
   files: Express.Multer.File[],
 ) => {
-  console.log('[UPLOAD SERVICE] Starting image upload service');
-  console.log('[UPLOAD SERVICE] Product ID:', productId);
-  console.log('[UPLOAD SERVICE] Files array:', files);
-  console.log('[UPLOAD SERVICE] Number of files:', files?.length);
-
   const product = await prisma.product.findUnique({
-    where: {  
+    where: {
       id: productId,
     },
   });
 
-  console.log('[UPLOAD SERVICE] Product found:', !!product);
-
   if (!product) {
-    console.log('[UPLOAD SERVICE] Product not found error');
-    throw new Error('Product not found');
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, 'Product not found');
   }
 
   const imageCount = await prisma.productImage.count({
@@ -231,7 +242,10 @@ const uploadImages = async (
       console.log('[UPLOAD SERVICE] Processing file:', index, file.filename);
       console.log('[UPLOAD SERVICE] File path:', file.path);
       console.log('[UPLOAD SERVICE] Relative path:', relativePath);
-      console.log('[UPLOAD SERVICE] URL:', `/uploads/${relativePath.replaceAll('\\', '/')}`);
+      console.log(
+        '[UPLOAD SERVICE] URL:',
+        `/uploads/${relativePath.replaceAll('\\', '/')}`,
+      );
 
       return prisma.productImage.create({
         data: {
@@ -255,7 +269,10 @@ const uploadImages = async (
     }),
   );
 
-  console.log('[UPLOAD SERVICE] Transaction completed. Images created:', images.length);
+  console.log(
+    '[UPLOAD SERVICE] Transaction completed. Images created:',
+    images.length,
+  );
   return images;
 };
 
@@ -267,11 +284,11 @@ const deleteImage = async (imageId: number) => {
   });
 
   if (!image) {
-    throw new Error('Image not found');
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, 'Image not found');
   }
 
   const filePath = path.join(process.cwd(), 'uploads', image.filename);
-  
+
   try {
     await fs.unlink(filePath);
   } catch (error) {
@@ -291,9 +308,7 @@ const deleteImage = async (imageId: number) => {
   return image;
 };
 
-const setPrimaryImage = async (
-  imageId: number,
-) => {
+const setPrimaryImage = async (imageId: number) => {
   const image = await prisma.productImage.findUnique({
     where: {
       id: imageId,
@@ -301,7 +316,7 @@ const setPrimaryImage = async (
   });
 
   if (!image) {
-    throw new Error('Image not found');
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, 'Image not found');
   }
 
   await prisma.$transaction([
@@ -327,10 +342,7 @@ const setPrimaryImage = async (
   ]);
 };
 
-const reorderImages = async (
-  productId: number,
-  imageIds: number[],
-) => {
+const reorderImages = async (productId: number, imageIds: number[]) => {
   await prisma.$transaction(
     imageIds.map((id, index) =>
       prisma.productImage.update({
@@ -356,7 +368,7 @@ const reorderImages = async (
   });
 };
 
-export const  productImageService = {
+export const productImageService = {
   uploadImages,
   deleteImage,
   setPrimaryImage,

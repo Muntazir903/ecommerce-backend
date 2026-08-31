@@ -8,6 +8,7 @@ import {
   UpdateProductDto,
   ProductQueryDto,
 } from '../dto/product.dto.js';
+import { validateCreateProduct, validateUpdateProduct } from '../validators/product.validator.js';
 
 
 export const getAll = asyncHandler(
@@ -15,7 +16,19 @@ export const getAll = asyncHandler(
     req: Request<{}, {}, {}, ProductQueryDto>,
     res: Response,
   ) => {
-    const products = await productService.getAll(req.query);
+    const query: ProductQueryDto = {
+      ...req.query,
+      categoryId: req.query.categoryId ? parseInt(String(req.query.categoryId)) : undefined,
+      limit: req.query.limit ? parseInt(String(req.query.limit)) : undefined,
+      // Convert string boolean values to actual booleans
+      featured: String(req.query.featured) === 'true' ? true : String(req.query.featured) === 'false' ? false : undefined,
+      flashSale: String(req.query.flashSale) === 'true' ? true : String(req.query.flashSale) === 'false' ? false : undefined,
+      bestSeller: String(req.query.bestSeller) === 'true' ? true : String(req.query.bestSeller) === 'false' ? false : undefined,
+      newArrival: String(req.query.newArrival) === 'true' ? true : String(req.query.newArrival) === 'false' ? false : undefined,
+      trending: String(req.query.trending) === 'true' ? true : String(req.query.trending) === 'false' ? false : undefined,
+    };
+
+    const products = await productService.getAll(query);
 
     return res.status(200).json({
       success: true,
@@ -31,13 +44,6 @@ export const getById = asyncHandler(
   ) => {
     const product = await productService.getById(req.params.id);
 
-    if (!product) {
-      return res.status(404).json({
-        success: false,
-        message: 'Product not found',
-      });
-    }
-
     return res.status(200).json({
       success: true,
       data: product,
@@ -50,7 +56,7 @@ export const create = asyncHandler(
     req: Request<{}, {}, CreateProductDto>,
     res: Response,
   ) => {
-    console.log('Request body:', req.body);
+    await validateCreateProduct(req.body);
     const product = await productService.create(req.body);
 
     return res.status(201).json({
@@ -62,13 +68,12 @@ export const create = asyncHandler(
 
 export const update = asyncHandler(
   async (
-    req: Request<{ id: number }, {}, UpdateProductDto>,
+    req: Request<any, {}, UpdateProductDto>,
     res: Response,
   ) => {
-    const product = await productService.update(
-      req.params.id,
-      req.body,
-    );
+    const id = Number(req.params.id);
+    await validateUpdateProduct(req.body, id);
+    const product = await productService.update(id, req.body);
 
     return res.status(200).json({
       success: true,
@@ -79,10 +84,11 @@ export const update = asyncHandler(
 
 export const remove = asyncHandler(
   async (
-    req: Request<{ id: number }>,
+    req: Request<any>,
     res: Response,
   ) => {
-    await productService.remove(req.params.id);
+    const id = Number(req.params.id);
+    await productService.remove(id);
 
     return res.sendStatus(204);
   },

@@ -22,12 +22,63 @@ enum ProductStatus {
   ARCHIVED
 }
 
+enum UserRole {
+  ADMIN
+  CUSTOMER
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum OrderStatus {
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CREDIT_CARD
+  DEBIT_CARD
+  PAYPAL
+  BANK_TRANSFER
+  CASH_ON_DELIVERY
+}
+
+model User {
+  id                  Int       @id @default(autoincrement())
+  firstName           String
+  lastName            String
+  email               String    @unique
+  password            String
+  phone               String?
+  role                UserRole  @default(CUSTOMER)
+  avatar              String?
+  isVerified          Boolean   @default(false)
+  isActive            Boolean   @default(true)
+  refreshToken        String?   @unique
+  resetToken          String?
+  resetTokenExpiresAt DateTime?
+
+  orders Order[]
+  cart   Cart?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([email])
+}
+
 model Category {
-  id          Int     @id @default(autoincrement())
+  id          Int            @id @default(autoincrement())
   name        String
-  slug        String  @unique
+  slug        String         @unique
   description String?
-  image       String?
+  image       CategoryImage?
 
   products Product[]
 
@@ -48,8 +99,8 @@ model Product {
   title       String
   description String?
 
-  price          Decimal  @db.Decimal(10, 2)
-  compareAtPrice Decimal? @db.Decimal(10, 2)
+  price          Float
+  compareAtPrice Float?
 
   currency Currency @default(USD)
 
@@ -68,9 +119,12 @@ model Product {
 
   categoryId Int
 
-  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
 
   images ProductImage[]
+
+  orderItems OrderItem[]
+  cartItems  CartItem[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -103,4 +157,128 @@ model ProductImage {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model CategoryImage {
+  id Int @id @default(autoincrement())
+
+  categoryId Int      @unique
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  filename     String
+  originalName String
+
+  mimeType String
+  size     Int
+
+  url String
+
+  alt String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Banner {
+  id            String  @id @default(uuid())
+  badge         String?
+  title         String
+  subtitle      String?
+  description   String?
+  image         String
+  imageAlt      String?
+  alignment     String?
+  imagePosition String?
+  category      String?
+  isActive      Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([category])
+  @@index([isActive])
+}
+
+model Order {
+  id          Int    @id @default(autoincrement())
+  orderNumber String @unique
+
+  userId Int
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  totalAmount Float
+  currency    Currency @default(USD)
+
+  paymentStatus PaymentStatus @default(PENDING)
+  orderStatus   OrderStatus   @default(PROCESSING)
+  paymentMethod PaymentMethod
+
+  shippingAddress String
+  billingAddress  String?
+
+  notes String?
+
+  items OrderItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([orderNumber])
+  @@index([paymentStatus])
+  @@index([orderStatus])
+  @@index([paymentMethod])
+}
+
+model OrderItem {
+  id Int @id @default(autoincrement())
+
+  orderId Int
+  order   Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  productId Int
+  product   Product @relation(fields: [productId], references: [id])
+
+  quantity   Int
+  unitPrice  Float
+  totalPrice Float
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model Cart {
+  id Int @id @default(autoincrement())
+
+  userId Int  @unique
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  items CartItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model CartItem {
+  id Int @id @default(autoincrement())
+
+  cartId Int
+  cart   Cart @relation(fields: [cartId], references: [id], onDelete: Cascade)
+
+  productId Int
+  product   Product @relation(fields: [productId], references: [id])
+
+  quantity Int
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([cartId, productId])
+  @@index([cartId])
+  @@index([productId])
 }
